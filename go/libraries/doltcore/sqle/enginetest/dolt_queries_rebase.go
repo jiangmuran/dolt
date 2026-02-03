@@ -454,6 +454,87 @@ var DoltRebaseScriptTests = []queries.ScriptTest{
 		},
 	},
 	{
+		Name: "dolt_rebase errors: cellwise merge",
+		SetUpScript: []string{
+			"create table t (pk int primary key, col1 int, col2 int);",
+			"call dolt_commit('-Am', 'creating table t');",
+			"insert into t values (1, 1, 1);",
+			"call dolt_commit('-am', 'inserting row 1');",
+			"call dolt_branch('branch1');",
+			"update t set col1 = 10 where pk = 1;",
+			"call dolt_commit('-am', 'updating col1 on main');",
+			"call dolt_checkout('branch1');",
+			"update t set col2 = 20 where pk = 1;",
+			"call dolt_commit('-am', 'updating col2 on branch1');",
+			"set @@autocommit=0;",
+			"call dolt_rebase('main');",
+		},
+		Assertions: []queries.ScriptTestAssertion{
+			{
+				Query:    "select * from t",
+				Expected: []sql.Row{{1, 10, 20}},
+			},
+			{
+				Query:    "select count(*) from dolt_log;",
+				Expected: []sql.Row{{5}}, // init, table create, insert, main update, branch1 update
+			},
+		},
+	},
+	{
+		Name: "dolt_rebase errors: cellwise merge again",
+		SetUpScript: []string{
+			`create table xmas_movies (
+		pk int not null auto_increment,
+		r int not null,
+		movie_name varchar(255) not null,
+		blurb varchar(1024) not null,
+
+		primary key (pk),
+		unique key uniq_rank (r)
+	);`,
+
+			"call dolt_commit('-Am', 'create xmas_movies table');",
+			`insert into xmas_movies (r, movie_name, blurb) values
+				(1, 'Home Alone',             'Peak chaotic holiday classic'),
+				(2, 'Elf',                    'Will Ferrell at his finest'),
+				(3, 'Die Hard',               'Yippee-ki-eh, mother f&$%er, and yes it counts'),
+				(4, 'Fred Claus',             'Underrated, dingbat sounds, the best'),
+				(5, 'It''s a Wonderful Life', 'Timeless')`,
+			"call dolt_commit('-Am', 'initial xmas_movies data');",
+			"delete from xmas_movies where movie_name = 'Home Alone'",
+			"update xmas_movies set r = r - 1",
+			"insert into xmas_movies (r, movie_name, blurb) values (5, 'The Nightmare Before Christmas', 'Spooky, festive, oddly sweet')",
+			"call dolt_commit('-am', 'Home Alone no more, Tim Burton for the win')",
+			`update xmas_movies
+		     set r = case r
+				   when 4 then 0
+				   when 5 then 4
+				   when 0 then 5
+				   else r 
+				end 
+				where r in (4, 5)`,
+			"call dolt_commit('-Am', 'swap ranks 4 and 5');",
+
+			// Set all the flags!
+			"set @@dolt_allow_commit_conflicts = 1;",
+			"set @@dolt_force_transaction_commit = 1;",
+			"set @@autocommit = 0",
+			"call dolt_rebase('--interactive','HEAD~3');",
+			"update dolt_rebase set action = 'edit' where rebase_order = 1.0",
+			"call dolt_rebase('--continue')",
+			"update xmas_movies set blurb = 'Yippee-ki-yay, mother f&$%er, and yes it counts' where movie_name = 'Die Hard';",
+			"call dolt_commit('-a', '--amend',  '-m', 'initial xmas_movies data')",
+		},
+		Assertions: []queries.ScriptTestAssertion{
+			{
+				Query: "call dolt_rebase('--continue');",
+				// We already did the pause to edit first commit. The cellwise merge should be fine. We should be done.
+				Expected: []sql.Row{{0, "Successfully rebased and updated refs/heads/main"}},
+			},
+		},
+	},
+
+	{
 		Name: "dolt_rebase errors: unresolved conflicts",
 		SetUpScript: []string{
 			"create table t (pk int primary key, c1 varchar(100));",
