@@ -489,8 +489,8 @@ var DoltRebaseScriptTests = []queries.ScriptTest{
 		movie_name varchar(255) not null,
 		blurb varchar(1024) not null,
 
-		primary key (pk),
-		unique key uniq_rank (r)
+		primary key (pk)
+
 	);`,
 
 			"call dolt_commit('-Am', 'create xmas_movies table');",
